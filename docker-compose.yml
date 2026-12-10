@@ -1,0 +1,23 @@
+services:
+  portfolio:
+    build: .
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    volumes:
+      # Persist the portfolio JSON cache across container recreations.
+      # The cache lives at /app/.cache inside the container and is shared
+      # with the host via the named volume `.cache`.
+      - .cache:/app/.cache
+    environment:
+      NODE_ENV: production
+
+volumes:
+  .cache:
+
+# NOTE: If you run multiple portfolio containers in the future, they must share
+# the same cache storage (e.g. a shared NFS/EFS volume mounted at /app/.cache in
+# each container). Otherwise each container maintains an isolated `.cache/` and
+# visitors may see inconsistent data. Synchronization should also be coordinated
+# (e.g. a single admin-triggered sync) to avoid duplicate backend requests.

@@ -1,44 +1,31 @@
 // @flow strict
 "use client";
 
-import { useEffect, useState } from "react";
+import { usePortfolio } from "@/hooks/usePortfolio";
 import ProjectCard from "../components/homepage/projects/project-card";
 import Link from "next/link";
 import { FaArrowRight } from "react-icons/fa";
 
 function ProjectsPage() {
-  const [projects, setProjects] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { portfolio, loading, error } = usePortfolio();
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const res = await fetch('/api/portfolio/cached');
-        if (res.ok) {
-          const data = await res.json();
-          const items = data.projects || [];
-          setProjects(items.map((p) => ({
-            id: p.id,
-            name: p.name,
-            description: p.description || "",
-            tools: Array.isArray(p.tools) ? p.tools : [],
-            role: p.role || "",
-            links: (p.links || [])
-              .filter((l) => l.url)
-              .sort((a, b) => (a.display_order || 0) - (b.display_order || 0)),
-          })));
-        }
-      } catch (error) {
-        console.error("Failed to fetch projects from cache:", error);
-      } finally {
-        setLoading(false);
-      }
-    }
-    load();
-  }, []);
+  const projects = (portfolio?.projects || []).map((p) => ({
+    id: p.id,
+    name: p.name,
+    description: p.description || "",
+    tools: Array.isArray(p.tools) ? p.tools : [],
+    role: p.role || "",
+    links: (p.links || [])
+      .filter((l) => l.url)
+      .sort((a, b) => (a.display_order || 0) - (b.display_order || 0)),
+  }));
 
   if (loading) {
     return <div className="py-8 flex justify-center"><p>Loading projects...</p></div>;
+  }
+
+  if (error) {
+    console.error("Failed to load projects from portfolio cache:", error);
   }
 
   return (
@@ -57,7 +44,7 @@ function ProjectsPage() {
           projects.map((project, i) => (
             <ProjectCard project={project} key={i}/>
           ))
-        } 
+        }
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 "use client"
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo } from 'react';
+import { usePortfolio } from '@/hooks/usePortfolio';
 import { personalData } from "@/utils/data/personal-data";
 import { skillsData } from "@/utils/data/skills";
 import { projectsData } from "@/utils/data/projects-data";
@@ -19,13 +20,12 @@ import Chatbot from "./components/chatbot/Chatbot";
 import { HeroShimmer, AboutShimmer, SkillsShimmer, ProjectsShimmer, ExperienceShimmer, EducationShimmer, ContactShimmer, GithubShimmer } from "./components/shimmer";
 
 export default function Home() {
-  const [portfolioData, setPortfolioData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const { portfolio, loading, error } = usePortfolio();
 
   const mergedPersonalData = useMemo(() => {
     const base = { ...personalData };
-    if (portfolioData) {
-      const profile = portfolioData.profile || {};
+    if (portfolio) {
+      const profile = portfolio.profile || {};
       base.name = profile.name || base.name;
       base.profile = profile.profile_image || base.profile;
       base.profile2 = profile.profile_image_2 || base.profile2;
@@ -35,17 +35,17 @@ export default function Home() {
       base.resume = profile.resume_url || base.resume;
       base.leetcode = profile.leetcode_url || base.leetcode;
 
-      const contact = portfolioData.contact || {};
+      const contact = portfolio.contact || {};
       base.email = contact.email || base.email;
       base.phone = contact.phone || base.phone;
       base.address = contact.address || base.address;
 
-      const professions = portfolioData.professions || [];
+      const professions = portfolio.professions || [];
       if (professions.length) {
         base.profession = professions.map((p) => p.profession);
       }
 
-      const socialLinks = portfolioData.social_links || [];
+      const socialLinks = portfolio.social_links || [];
       if (socialLinks.length) {
         const links = {};
         socialLinks.forEach((link) => {
@@ -59,18 +59,18 @@ export default function Home() {
       }
     }
     return base;
-  }, [portfolioData]);
+  }, [portfolio]);
 
   const mergedSkills = useMemo(() => {
-    if (portfolioData?.skills?.length) {
-      return portfolioData.skills.map((s) => s.name);
+    if (portfolio?.skills?.length) {
+      return portfolio.skills.map((s) => s.name);
     }
     return skillsData;
-  }, [portfolioData]);
+  }, [portfolio]);
 
   const mergedFeaturedProjects = useMemo(() => {
-    if (portfolioData?.projects?.length) {
-      const featured = portfolioData.projects.filter((p) => p.featured).slice(0, 4);
+    if (portfolio?.projects?.length) {
+      const featured = portfolio.projects.filter((p) => p.featured).slice(0, 4);
       return featured.map((p) => ({
         id: p.id,
         name: p.name,
@@ -83,11 +83,11 @@ export default function Home() {
       }));
     }
     return [];
-  }, [portfolioData]);
+  }, [portfolio]);
 
   const mergedExperiences = useMemo(() => {
-    if (portfolioData?.experiences?.length) {
-      return portfolioData.experiences
+    if (portfolio?.experiences?.length) {
+      return portfolio.experiences
         .filter((e) => !e.featured)
         .map((e) => ({
           id: e.id,
@@ -98,11 +98,11 @@ export default function Home() {
         }));
     }
     return experiences;
-  }, [portfolioData]);
+  }, [portfolio]);
 
   const mergedFeaturedExperiences = useMemo(() => {
-    if (portfolioData?.experiences?.length) {
-      return portfolioData.experiences
+    if (portfolio?.experiences?.length) {
+      return portfolio.experiences
         .filter((e) => e.featured)
         .map((e) => ({
           id: e.id,
@@ -113,11 +113,11 @@ export default function Home() {
         }));
     }
     return [];
-  }, [portfolioData]);
+  }, [portfolio]);
 
   const mergedEducations = useMemo(() => {
-    if (portfolioData?.education?.length) {
-      return portfolioData.education.map((e) => ({
+    if (portfolio?.education?.length) {
+      return portfolio.education.map((e) => ({
         id: e.id,
         title: e.title,
         duration: `${e.start_year || ""} - ${e.end_year || ""}`,
@@ -126,46 +126,10 @@ export default function Home() {
       }));
     }
     return educations;
-  }, [portfolioData]);
+  }, [portfolio]);
 
   useEffect(() => {
     security();
-  }, []);
-
-  useEffect(() => {
-    let isMounted = true;
-
-    async function loadData() {
-      try {
-        const res = await fetch('/api/portfolio/cached');
-        if (res.ok) {
-          const data = await res.json();
-          if (isMounted && data && data.cached !== false) {
-            setPortfolioData(data);
-            setLoading(false);
-          }
-        }
-      } catch (error) {
-        console.error("Failed to load cached portfolio data:", error);
-      }
-
-      try {
-        await fetch('/api/portfolio');
-      } catch (error) {
-        console.error("Failed to refresh portfolio data:", error);
-      }
-      finally {
-        if (isMounted) {
-          setLoading(false);
-        }
-      }
-    }
-
-    loadData();
-
-    return () => {
-      isMounted = false;
-    };
   }, []);
 
   if (loading) {
@@ -179,9 +143,13 @@ export default function Home() {
         <EducationShimmer />
         <GithubShimmer />
         <ContactShimmer />
-    {/*<Chatbot />*/}
+      {/*<Chatbot />*/}
       </>
     );
+  }
+
+  if (error) {
+    console.error("Portfolio load error:", error);
   }
 
   return (
@@ -196,7 +164,7 @@ export default function Home() {
       <Blog data={mergedPersonalData} />
       <Github data={mergedPersonalData} />
       <ContactSection data={mergedPersonalData} />
-  {/*<Chatbot />*/}
+    {/*<Chatbot />*/}
     </>
   );
 }

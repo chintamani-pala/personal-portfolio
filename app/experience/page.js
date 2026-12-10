@@ -1,41 +1,28 @@
 // @flow strict
 "use client";
 
-import { useEffect, useState } from "react";
+import { usePortfolio } from "@/hooks/usePortfolio";
 import Experience from "../components/homepage/experience";
 import Link from "next/link";
 import { FaArrowRight } from "react-icons/fa";
 
 function ExperiencePage() {
-  const [experiences, setExperiences] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { portfolio, loading, error } = usePortfolio();
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const res = await fetch('/api/portfolio');
-        if (res.ok) {
-          const data = await res.json();
-          const items = data.experiences || [];
-          setExperiences(items.map((e) => ({
-            id: e.id,
-            title: e.title,
-            company: e.company,
-            duration: `${e.start_date || ""} - ${e.is_current ? "Present" : e.end_date || ""}`,
-            description: e.descriptions?.map((d) => d.description) || [],
-          })));
-        }
-      } catch (error) {
-        console.error("Failed to fetch experiences:", error);
-      } finally {
-        setLoading(false);
-      }
-    }
-    load();
-  }, []);
+  const experiences = (portfolio?.experiences || []).map((e) => ({
+    id: e.id,
+    title: e.title,
+    company: e.company,
+    duration: `${e.start_date || ""} - ${e.is_current ? "Present" : e.end_date || ""}`,
+    description: e.descriptions?.map((d) => d.description) || [],
+  }));
 
   if (loading) {
     return <div className="py-8 flex justify-center"><p>Loading experiences...</p></div>;
+  }
+
+  if (error) {
+    console.error("Failed to load experiences from portfolio cache:", error);
   }
 
   return (
