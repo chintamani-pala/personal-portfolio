@@ -5,7 +5,7 @@
  * can import a single stable hook from `hooks/`.
  *
  * Example:
- *   const { portfolio, loading, error } = usePortfolio();
+ *   const { portfolio, loading, error, refresh } = usePortfolio();
  *   const projects = portfolio?.projects || [];
  */
 

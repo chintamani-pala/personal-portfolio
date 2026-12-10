@@ -15,8 +15,11 @@ const PortfolioContext = createContext<PortfolioContextType | undefined>(
 );
 
 /**
- * PortfolioProvider fetches the cached portfolio data once when it mounts and
+ * PortfolioProvider fetches the cached portfolio data when it mounts and
  * shares it across all child components via React Context.
+ *
+ * It exposes a `refresh()` function so consumers can trigger a re-fetch
+ * (e.g. after an admin persist updates Redis) without reloading the page.
  *
  * This eliminates duplicate `/api/portfolio/cached` requests from individual
  * page components.
@@ -58,14 +61,19 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadPortfolio]);
 
-  const value: PortfolioContextType = { portfolio, loading, error };
+  const value: PortfolioContextType & { refresh: () => Promise<void> } = {
+    portfolio,
+    loading,
+    error,
+    refresh: loadPortfolio,
+  };
 
   return (
     <PortfolioContext.Provider value={value}>{children}</PortfolioContext.Provider>
   );
 }
 
-export function usePortfolio(): PortfolioContextType {
+export function usePortfolio(): PortfolioContextType & { refresh: () => Promise<void> } {
   const context = useContext(PortfolioContext);
   if (context === undefined) {
     throw new Error('usePortfolio must be used within a PortfolioProvider');

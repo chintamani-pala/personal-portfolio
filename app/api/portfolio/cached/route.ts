@@ -8,9 +8,12 @@
 import { NextResponse } from 'next/server';
 import { readCache } from '@/lib/portfolio/cache';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET() {
   try {
     const cache = await readCache();
+    console.log('[portfolio-cached] readCache result:', cache ? `version=${cache.version}, hasData=${!!cache.data}` : 'null');
     if (cache?.data) {
       return NextResponse.json(cache.data);
     }

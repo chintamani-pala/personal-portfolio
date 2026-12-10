@@ -1,8 +1,8 @@
 /**
  * Portfolio cache types.
  *
- * Central type definitions for the version-based JSON caching layer shared by
- * the sync and cached-read API routes.
+ * Central type definitions for the portfolio cache layer shared by the
+ * cached-read API route.
  */
 
 export interface PortfolioCache {
@@ -21,4 +21,5 @@ export interface PortfolioContextType {
   portfolio: Record<string, unknown> | null;
   loading: boolean;
   error: string | null;
+  refresh: () => Promise<void>;
 }

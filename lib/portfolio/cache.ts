@@ -1,77 +1,173 @@
 /**
- * Portfolio cache file management.
+ * Portfolio cache management.
  *
- * Handles reading and writing the portfolio JSON cache atomically. The cache
- * lives outside of `public/` (under `.cache/`) so it is never served directly
- * to the browser. Writes use a temporary file + rename to avoid partially
- * written JSON files being consumed by readers.
+ * When `REDIS_URL` is configured, Redis (key `portfolio:cache`) is the
+ * exclusive source for the portfolio cache. There is no local file fallback:
+ * if Redis is unavailable, reads return `null` and writes are best-effort.
+ *
+ * When `REDIS_URL` is NOT configured, reads fetch the snapshot directly from
+ * the backend (`/api/v1/admin/portfolio/snapshot`) so the backend remains the
+ * source of truth. Writes are a no-op in this mode since there is no local
+ * cache to persist to.
+ *
+ * The `ioredis` package is optional (dynamic import).
  */
 
-import * as fs from 'fs/promises';
-import path from 'path';
-import { randomBytes } from 'crypto';
 import type { PortfolioCache } from './types';
 
-const CACHE_DIR = path.join(process.cwd(), '.cache');
-const CACHE_FILE = path.join(CACHE_DIR, 'portfolio-cache.json');
-const TMP_SUFFIX = `.tmp.${process.pid}.${randomBytes(8).toString('hex')}`;
+const REDIS_KEY = 'portfolio:cache';
 
-/** Ensure the cache directory exists. */
-export async function ensureCacheDir(): Promise<void> {
-  await fs.mkdir(CACHE_DIR, { recursive: true });
+/**
+ * Redis connection state.
+ * - `null` = not yet attempted
+ * - `false` = unavailable (REDIS_URL unset, package missing, or connection failed)
+ * - connected ioredis client = ready to use
+ */
+let redisClient: any = null;
+
+/** In-flight connection promise so concurrent callers share one connection. */
+let redisConnectPromise: Promise<any> | null = null;
+
+/** Connect to Redis when REDIS_URL is configured; returns null when unavailable. */
+async function getRedisClient(): Promise<any | null> {
+  // Already connected or already determined unavailable.
+  if (redisClient !== null) {
+    return redisClient === false ? null : redisClient;
+  }
+
+  // A connection is already in flight; await the same result.
+  if (redisConnectPromise) {
+    return redisConnectPromise;
+  }
+
+  const redisUrl = process.env.REDIS_URL;
+  if (!redisUrl) {
+    redisClient = false;
+    return null;
+  }
+
+  redisConnectPromise = (async () => {
+    try {
+      // Dynamic import keeps `ioredis` optional.
+      const Redis = (await import('ioredis')).default;
+      const client = new Redis(redisUrl);
+      client.on('error', (err: Error) => {
+        console.error('[portfolio-cache] Redis error:', err.message);
+      });
+      console.log('[portfolio-cache] Redis client created');
+      redisClient = client;
+      redisConnectPromise = null;
+      return client;
+    } catch (err: any) {
+      console.error('[portfolio-cache] Redis connection failed:', err?.message ?? err);
+      redisClient = false;
+      redisConnectPromise = null;
+      return null;
+    }
+  })();
+
+  return redisConnectPromise;
+}
+
+/** Normalize a parsed Redis payload into a PortfolioCache. */
+function normalizeCache(parsed: Partial<PortfolioCache>): PortfolioCache {
+  return {
+    version: parsed.version ?? null,
+    data: parsed.data ?? null,
+    updated_at: parsed.updated_at ?? null,
+  };
 }
 
 /**
- * Read the cached portfolio from disk.
+ * Read the cached portfolio.
  *
- * Returns null when the cache is missing or corrupted so callers can decide
- * whether to fall back to stale data or trigger a sync. Never throws to the
- * caller.
+ * - When `REDIS_URL` is configured: reads from Redis key `portfolio:cache`.
+ * - When `REDIS_URL` is not configured: fetches the snapshot directly from the
+ *   backend `/api/v1/admin/portfolio/snapshot` endpoint.
+ *
+ * Returns null when no cache is available. Never throws to the caller.
  */
 export async function readCache(): Promise<PortfolioCache | null> {
+  const client = await getRedisClient();
+  if (client) {
+    try {
+      const raw = await client.get(REDIS_KEY);
+      console.log('[portfolio-cache] Redis GET result:', raw ? `present (${raw.length} chars)` : 'null');
+      if (raw) {
+        console.log('[portfolio-cache] Redis cache hit');
+        return normalizeCache(JSON.parse(raw) as Partial<PortfolioCache>);
+      }
+      console.log('[portfolio-cache] Redis cache miss');
+      return null;
+    } catch {
+      console.log('[portfolio-cache] Redis read failed');
+      return null;
+    }
+  }
+
+  // No Redis configured: fetch from backend directly (backend is source of truth).
+  const apiUrl = process.env.API_URL;
+  if (!apiUrl) {
+    console.log('[portfolio-cache] No Redis or API_URL configured');
+    return null;
+  }
   try {
-    await ensureCacheDir();
-    const content = await fs.readFile(CACHE_FILE, 'utf-8');
-    const parsed = JSON.parse(content) as Partial<PortfolioCache>;
+    const res = await fetch(`${apiUrl.replace(/\/$/, '')}/api/v1/admin/portfolio/snapshot`, {
+      cache: 'no-store',
+    });
+    console.log('[portfolio-cache] Backend snapshot status:', res.status);
+    if (!res.ok) {
+      console.log('[portfolio-cache] Backend snapshot fetch failed');
+      return null;
+    }
+    const data = (await res.json()) as { data?: Record<string, unknown> };
+    const snapshot = data?.data;
+    if (!snapshot) {
+      console.log('[portfolio-cache] Backend returned no snapshot data');
+      return null;
+    }
     return {
-      version: parsed.version ?? null,
-      data: parsed.data ?? null,
-      updated_at: parsed.updated_at ?? null,
+      version: (snapshot.version as string) ?? null,
+      data: snapshot,
+      updated_at: new Date().toISOString(),
     };
   } catch {
-    // Missing file, unreadable directory, or corrupt JSON -> treat as no cache.
+    console.log('[portfolio-cache] Backend fetch failed');
     return null;
   }
 }
 
 /**
- * Write the cache atomically.
+ * Write the cache.
  *
- * Writes to a temporary file in the same directory then renames it over the
- * final path. Because the temp file and the final file are on the same
- * filesystem, `rename` is atomic and readers never observe a half-written file.
+ * - When `REDIS_URL` is configured: writes to Redis key `portfolio:cache`.
+ * - When `REDIS_URL` is not configured: no-op (backend is source of truth).
+ *
+ * Never throws to the caller.
  */
 export async function writeCache(cache: PortfolioCache): Promise<void> {
-  await ensureCacheDir();
-  const tmpFile = `${CACHE_FILE}${TMP_SUFFIX}`;
+  const client = await getRedisClient();
+  if (!client) {
+    console.log('[portfolio-cache] No Redis configured, skipping write (backend is source of truth)');
+    return;
+  }
   try {
-    await fs.writeFile(tmpFile, JSON.stringify(cache, null, 2), 'utf-8');
-    await fs.rename(tmpFile, CACHE_FILE);
-  } finally {
-    // Best-effort cleanup of the temp file if rename already moved it.
-    try {
-      await fs.unlink(tmpFile);
-    } catch {
-      // Ignore: file may have already been renamed away.
-    }
+    await client.set(REDIS_KEY, JSON.stringify(cache));
+    console.log('[portfolio-cache] Wrote to Redis');
+  } catch {
+    console.log('[portfolio-cache] Redis write failed');
   }
 }
 
-/** Best-effort removal of the cache file. Ignores missing-file errors. */
+/** Remove the cache from Redis (best-effort). No-op when Redis is not configured. */
 export async function removeCache(): Promise<void> {
+  const client = await getRedisClient();
+  if (!client) {
+    return;
+  }
   try {
-    await fs.unlink(CACHE_FILE);
+    await client.del(REDIS_KEY);
   } catch {
-    // Ignore ENOENT and other removal errors.
+    // Ignore Redis removal errors.
   }
 }
