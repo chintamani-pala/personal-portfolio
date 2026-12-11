@@ -8,6 +8,7 @@ import React, {
   useCallback,
   ReactNode,
 } from 'react';
+import { usePathname } from 'next/navigation';
 import type { PortfolioContextType } from '@/lib/portfolio/types';
 
 const PortfolioContext = createContext<PortfolioContextType | undefined>(
@@ -56,10 +57,25 @@ export function PortfolioProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const pathname = usePathname();
+
   useEffect(() => {
     loadPortfolio();
+
+    // Re-fetch when the tab becomes visible so the UI picks up any cache
+    // updates that happened while the page was in the background.
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        loadPortfolio();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadPortfolio]);
+  }, [loadPortfolio, pathname]);
 
   const value: PortfolioContextType & { refresh: () => Promise<void> } = {
     portfolio,

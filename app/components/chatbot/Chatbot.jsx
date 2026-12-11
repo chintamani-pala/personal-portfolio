@@ -2,7 +2,6 @@
 
 import { useState, useRef, useEffect } from "react";
 import { sendMessage } from "./chatApi";
-import { personalData } from "@/utils/data/personal-data";
 import { FaTimes, FaRobot, FaUser, FaSpinner } from "react-icons/fa";
 import { SUGGESTED_QUESTIONS } from "./data"
 
@@ -186,7 +185,7 @@ export default function Chatbot() {
                   AI Assistant
                 </h3>
                 <p className="text-gray-400 text-xs">
-                  Ask about {personalData.name.split(" ")[0]}&apos;s portfolio
+                  Ask about Chintamani's portfolio
                 </p>
               </div>
             </div>
@@ -206,8 +205,7 @@ export default function Chatbot() {
                   <FaRobot className="text-white" size={24} />
                 </div>
                 <h4 className="text-white text-lg font-medium mb-2">
-                  Hi! I&apos;m {personalData.name.split(" ")[0]}&apos;s AI
-                  Assistant
+                  Hi! I&apos;m Chintamani&apos;s AI Assistant
                 </h4>
                 <p className="text-gray-400 text-sm mb-6">
                   Ask me anything about his skills, projects, or experience.
